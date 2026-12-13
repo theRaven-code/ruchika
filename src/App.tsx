@@ -7,7 +7,7 @@ const SkyViewer = lazy(() => import('./sky/SkyViewer').then((m) => ({ default: m
 const dedication: Dedication = {
   name: 'Ruchika',
   caption: 'counting every night until 14 December',
-  celebration: { title: 'Happy Birthday', caption: '14 December' },
+  celebration: { title: 'Happy Birthday, Maaa', caption: '14 December', stars: ['HAPPY BIRTHDAY', 'MAAA'] },
   verses: [
     'I may have forgotten your birthday many a times,',
     "But love, I've specificially planned this thing since the Valentines day ", 
@@ -26,8 +26,8 @@ const dedication: Dedication = {
     "Rest when you're tired. I'll keep watch with the moon tonight",
     "Every full moon, I'm thinking of you",
   ],
-  countdown: () => {
-    const state = getBirthdayState()
+  countdown: (when) => {
+    const state = getBirthdayState(when)
     if (state.kind === 'birthday') return null
     const { days, hours, minutes, seconds } = state.parts
     return [

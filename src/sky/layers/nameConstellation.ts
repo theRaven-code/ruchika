@@ -90,7 +90,7 @@ void main() {
 `
 
 /** The name drawn as an asterism: sparkling stars joined by soft starlight lines. */
-export function createNameConstellation(text: string, frame: SkyFrame, targetWidth?: number) {
+export function createNameConstellation(text: string, frame: SkyFrame, targetWidth?: number, lineColor = '#c9d8ff') {
   const layout = layoutName(text, targetWidth)
   const n = layout.stars.length
   const points3d = layout.stars.map((s) => framePoint(frame, s.x, s.y))
@@ -118,7 +118,7 @@ export function createNameConstellation(text: string, frame: SkyFrame, targetWid
       if (starOrder[path[i + 1]] < 0) starOrder[path[i + 1]] = travelled / total
     }
   }
-  const lines = createLines(segments, { color: '#c9d8ff', opacity: 0.42, width: 1.3 }, 33, order)
+  const lines = createLines(segments, { color: lineColor, opacity: 0.42, width: 1.3 }, 33, order)
 
   const position = new Float32Array(n * 3)
   const color = new Float32Array(n * 3)

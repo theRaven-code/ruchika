@@ -77,6 +77,86 @@
   box-shadow: 0 10px 40px rgba(0, 0, 0, 0.35);
 }
 
+.sky-viewer.is-birthday {
+  --line: rgba(255, 214, 170, 0.32);
+  --accent: #ffd0a0;
+  --accent-warm: #ffc48a;
+}
+
+.sky-viewer.is-birthday .sky-location,
+.sky-viewer.is-birthday .sky-toolbar,
+.sky-viewer.is-birthday .sky-time,
+.sky-viewer.is-birthday .sky-zoom,
+.sky-viewer.is-birthday .sky-intro {
+  border-color: rgba(255, 206, 150, 0.42);
+  box-shadow:
+    0 0 24px rgba(255, 176, 96, 0.12),
+    0 10px 36px rgba(0, 0, 0, 0.35);
+}
+
+.sky-viewer.is-birthday .sky-toolbar button,
+.sky-viewer.is-birthday .sky-time__presets button,
+.sky-viewer.is-birthday .sky-time__speeds button,
+.sky-viewer.is-birthday .sky-zoom button {
+  transition: background 0.25s ease, color 0.25s ease, border-color 0.25s ease;
+}
+
+.sky-viewer.is-birthday .sky-toolbar button:hover,
+.sky-viewer.is-birthday .sky-time__presets button:hover,
+.sky-viewer.is-birthday .sky-time__speeds button:hover,
+.sky-viewer.is-birthday .sky-zoom button:hover {
+  background: rgba(255, 196, 130, 0.12);
+  color: #fff4e6;
+}
+
+.sky-viewer.is-birthday .sky-toolbar button.is-on,
+.sky-viewer.is-birthday .sky-time__presets button.is-on,
+.sky-viewer.is-birthday .sky-time__speeds button.is-on,
+.sky-viewer.is-birthday .sky-zoom button.is-on {
+  background: rgba(255, 176, 96, 0.24);
+  border-color: rgba(255, 210, 160, 0.55);
+  color: #fff6ea;
+}
+
+.sky-viewer.is-birthday .sky-toolbar button.is-on svg {
+  filter: drop-shadow(0 0 6px rgba(255, 196, 120, 0.85));
+}
+
+.sky-viewer.is-birthday .sky-time__slider {
+  accent-color: #ffc48a;
+}
+
+.sky-viewer.is-birthday .sky-intro .sky-intro__explore {
+  border-color: rgba(255, 206, 150, 0.5);
+  background: rgba(255, 176, 96, 0.16);
+  color: #fff6ea;
+}
+
+.sky-viewer.is-presenting .sky-intro {
+  animation-delay: 0.35s;
+}
+
+.sky-sound {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  z-index: 4;
+  padding: 7px 14px;
+  border: 1px solid rgba(255, 206, 150, 0.45);
+  border-radius: 999px;
+  background: var(--glass);
+  color: #fff6ea;
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+}
+
+.sky-sound.is-on {
+  background: rgba(255, 176, 96, 0.22);
+  border-color: rgba(255, 210, 160, 0.6);
+}
+
 .sky-location {
   position: absolute;
   top: 16px;

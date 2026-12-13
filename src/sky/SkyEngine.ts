@@ -36,6 +36,8 @@ import { drawCelestialVerses } from './celestialVerses'
 import { drawSkyQuote, shuffledQuoteOrder, SKY_QUOTES } from './skyQuotes'
 import { CountdownRenderer, type CountdownPart } from './countdownRenderer'
 import { createLandscape } from './layers/landscape'
+import { BIRTHDAY_FIREWORKS_AT, BIRTHDAY_STARS_AT, createCelebration } from './celebration'
+import { createMelody } from './melody'
 import { createMeteors } from './layers/meteors'
 import { createNameConstellation, framePoint, type SkyFrame } from './layers/nameConstellation'
 import { createStars } from './layers/stars'
@@ -93,15 +95,19 @@ export type SkyInfo = {
   /** Whether the name constellation is on screen and above the ridges. */
   nameVisible: boolean
   pointing: PointingInfo | null
+  /** The birthday star-letters have been written. */
+  birthdayCard: boolean
+  /** The night melody is actually sounding. */
+  melodyOn: boolean
 }
 
 /** A name written in stars, with a countdown hanging underneath it. */
 export type Dedication = {
   name: string
   caption: string
-  /** Countdown units, or null once the day itself has arrived. */
-  countdown: () => CountdownPart[] | null
-  celebration: { title: string; caption: string }
+  /** Countdown units for the sky's time, or null once that time is the birthday. */
+  countdown: (when: Date) => CountdownPart[] | null
+  celebration: { title: string; caption: string; stars: [string, string] }
   /** Lines written into the landing sky, above the name. */
   verses: string[]
   /** Written around the full Moon on Poya days. */
@@ -117,10 +123,14 @@ type Flight = {
   fovTo: number
   /** Extra field of view at mid-flight, for a gentle pull-back. */
   swell: number
+  /** Even pace, for the long birthday rise. Other flights keep the soft ease. */
+  steady?: boolean
   onDone?: () => void
 }
 
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
+/** Soft at both ends, still moving through the middle. */
+const easeSmooth = (t: number) => 0.5 - 0.5 * Math.cos(Math.PI * t)
 
 const DEG = Math.PI / 180
 const MIN_FOV = 2
@@ -222,6 +232,10 @@ export class SkyEngine {
   private exploring = false
   private dedication: Dedication | null = null
   private nameLayers: ReturnType<typeof createNameConstellation>[] = []
+  private wishLayers: ReturnType<typeof createNameConstellation>[] = []
+  private wishRevealStart = 0
+  /** The birthday opening: ground, then lanterns, shells, then the star letters. */
+  private birthdayOpened: { started: number; revealed: boolean; directing: boolean } | null = null
   private nameWeights = [1, 0]
   private nameFrame: SkyFrame | null = null
   private nameRevealStart = 0
@@ -234,6 +248,8 @@ export class SkyEngine {
   private nameVisible = false
   private flight: Flight | null = null
   private meteors = createMeteors()
+  private celebration = createCelebration()
+  private melody = createMelody()
   private nextMeteorAt = 0
   private meteorQueue: { at: number; near?: Vector3; bright?: boolean }[] = []
   private darkness = 1
@@ -422,7 +438,7 @@ export class SkyEngine {
   }
 
   /** Smoothly turns the camera, pulling back slightly mid-flight. */
-  flyTo(az: number, alt: number, fov: number, options: { duration?: number; swell?: number; onDone?: () => void } = {}) {
+  flyTo(az: number, alt: number, fov: number, options: { duration?: number; swell?: number; steady?: boolean; onDone?: () => void } = {}) {
     const from = azAltToWorld(this.yaw / DEG, this.pitch / DEG)
     const to = azAltToWorld(az, alt)
     const angle = from.angleTo(to) / DEG
@@ -434,7 +450,8 @@ export class SkyEngine {
       to,
       fovFrom: this.fov,
       fovTo: Math.min(MAX_FOV, Math.max(MIN_FOV, fov)),
-      swell: options.swell ?? Math.min(24, angle * 0.3 + 6),
+      swell: options.swell ?? (options.steady ? 0 : Math.min(24, angle * 0.3 + 6)),
+      steady: options.steady,
       onDone: options.onDone,
     }
   }
@@ -499,6 +516,90 @@ export class SkyEngine {
     if (turnToName && target) this.flyTo(target.az, target.alt, target.fov, { duration: 1800 })
   }
 
+  /** Two lines of star-letters, fixed to the sky: HAPPY BIRTHDAY, then MAAA. */
+  private placeWish(az: number, alt: number, fov: number) {
+    this.clearWish()
+    const dedication = this.dedication
+    if (!dedication) return
+    const [banner, dear] = dedication.celebration.stars
+
+    celestialToWorld(new Date(this.simTime), this.observer, this.toWorld)
+    const toEqj = new Matrix3().setFromMatrix4(this.toWorld).transpose()
+    const centerWorld = azAltToWorld(az, alt)
+    const upWorld = new Vector3(0, 1, 0).addScaledVector(centerWorld, -centerWorld.y).normalize()
+    const rightWorld = new Vector3().crossVectors(centerWorld, upWorld)
+    const hFov = 4 * Math.atan((this.width / this.height) * Math.tan((fov * DEG) / 4))
+    const span = Math.min(74 * DEG, 0.8 * hFov)
+    const unit = span / Math.max(1, layoutName(banner).width)
+    const frameFor = (world: Vector3): SkyFrame => ({
+      center: world.clone().applyMatrix3(toEqj),
+      up: upWorld.clone().applyMatrix3(toEqj),
+      right: rightWorld.clone().applyMatrix3(toEqj),
+      unit,
+    })
+    const lower = centerWorld.clone().addScaledVector(upWorld, -(GLYPH_HEIGHT + 2.6) * unit).normalize()
+    const dearFrame = frameFor(lower)
+    const lines = [banner, dear, dedication.name.toUpperCase()]
+    this.wishLayers = lines.map((line, index) =>
+      createNameConstellation(line, index === 0 ? frameFor(centerWorld) : dearFrame, undefined, '#ffd7a8'),
+    )
+    for (const layer of this.wishLayers) {
+      layer.stars.visible = this.layers.name
+      layer.lines.mesh.visible = this.layers.name
+      layer.starUniforms.uFade.value = 0
+      layer.starUniforms.uMaxPointSize.value = this.maxPointSize
+      layer.lines.uniforms.uReveal.value = 0
+      this.celestial.add(layer.stars, layer.lines.mesh)
+    }
+    this.shareUniforms()
+    this.wishRevealStart = performance.now()
+  }
+
+  private clearWish() {
+    for (const layer of this.wishLayers) {
+      this.celestial.remove(layer.stars, layer.lines.mesh)
+      layer.stars.geometry.dispose()
+      layer.lines.mesh.geometry.dispose()
+      ;(layer.stars.material as ShaderMaterial).dispose()
+      ;(layer.lines.mesh.material as ShaderMaterial).dispose()
+    }
+    this.wishLayers = []
+  }
+
+  private endBirthdayNight() {
+    this.clearWish()
+    this.birthdayOpened = null
+    this.flight = null
+    this.celebration.restart()
+    this.melody.stop()
+  }
+
+  /** Starts the melody, or lets it go quiet. */
+  toggleMelody() {
+    if (this.melody.on()) this.melody.stop()
+    else void this.melody.start()
+    this.emitInfo(true)
+  }
+
+  /** Starts the rise once. The letters are written partway up, without a second move. */
+  private watchBirthday(now: number) {
+    const on = this.dedication?.countdown(new Date(this.simTime)) === null
+    if (!on) {
+      if (this.birthdayOpened) this.endBirthdayNight()
+      return
+    }
+    if (!this.birthdayOpened) {
+      const az = ((this.yaw / DEG) % 360 + 360) % 360
+      this.beginBirthdayNight(az, this.fov)
+    }
+    const opening = this.birthdayOpened
+    if (!opening || opening.revealed) return
+    if ((now - opening.started) / 1000 < BIRTHDAY_STARS_AT) return
+    opening.revealed = true
+    const az = ((this.yaw / DEG) % 360 + 360) % 360
+    this.placeWish(az, 42, this.fov)
+  }
+
   /** Seconds since the name was allowed to appear. Negative while the lines still play. */
   private nameClock() {
     const elapsed = (performance.now() - this.nameRevealStart) / 1000
@@ -507,7 +608,7 @@ export class SkyEngine {
 
   setLayers(layers: LayerState) {
     this.layers = { ...layers }
-    for (const layer of this.nameLayers) {
+    for (const layer of [...this.nameLayers, ...this.wishLayers]) {
       layer.stars.visible = layers.name
       layer.lines.mesh.visible = layers.name
     }
@@ -539,6 +640,32 @@ export class SkyEngine {
     }
     this.emitInfo(true)
     return new Date(this.simTime)
+  }
+
+  /**
+   * Birthday night starts on the ground and rises the whole way. The letters
+   * are written while that rise is still going.
+   */
+  beginBirthdayNight(az: number, fov: number) {
+    if (this.birthdayOpened) return
+    this.celebration.restart()
+    void this.melody.start()
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (reduce) {
+      this.birthdayOpened = { started: performance.now(), revealed: true, directing: false }
+      this.placeWish(az, 42, fov)
+      this.lookAt(az, 40, fov)
+      return
+    }
+    this.birthdayOpened = { started: performance.now(), revealed: false, directing: true }
+    this.lookAt(az, 9, fov)
+    this.flyTo(az, 40, fov, {
+      duration: 18000,
+      steady: true,
+      onDone: () => {
+        if (this.birthdayOpened) this.birthdayOpened.directing = false
+      },
+    })
   }
 
   lookAt(azDeg: number, altDeg: number, fov = this.fov) {
@@ -602,6 +729,7 @@ export class SkyEngine {
       material.dispose()
     })
     this.renderer.dispose()
+    this.melody.stop()
     canvas.remove()
     this.labelLayer.dispose()
   }
@@ -650,6 +778,7 @@ export class SkyEngine {
   }
 
   private onPointerDown = (e: PointerEvent) => {
+    if (this.birthdayOpened?.directing) return
     this.flight = null
     this.renderer.domElement.setPointerCapture(e.pointerId)
     this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
@@ -704,6 +833,7 @@ export class SkyEngine {
   }
 
   private onWheel = (e: WheelEvent) => {
+    if (this.birthdayOpened?.directing) return
     e.preventDefault()
     this.flight = null
     const scale = e.deltaMode === 1 ? 16 : 1
@@ -717,6 +847,7 @@ export class SkyEngine {
   }
 
   private onKeyDown = (e: KeyboardEvent) => {
+    if (this.birthdayOpened?.directing) return
     const target = e.target as HTMLElement | null
     if (this.pointing || (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return
     const step = this.fov * DEG * 0.06
@@ -889,6 +1020,8 @@ export class SkyEngine {
       selection: this.describeSelection(),
       nameVisible: this.nameVisible,
       pointing: this.describePointing(),
+      birthdayCard: this.birthdayOpened?.revealed ?? false,
+      melodyOn: this.melody.on(),
     })
   }
 
@@ -904,7 +1037,9 @@ export class SkyEngine {
     const dt = Math.min(100, now - this.lastFrame)
     this.lastFrame = now
     this.simTime += dt * this.speed
+    this.watchBirthday(now)
 
+    if (this.birthdayOpened?.directing) this.velocity = { yaw: 0, pitch: 0 }
     if (this.pendingFocus) this.velocity = { yaw: 0, pitch: 0 }
 
     if (this.pendingFocus && now >= this.pendingFocus.at) {
@@ -956,7 +1091,7 @@ export class SkyEngine {
     const flight = this.flight
     if (!flight) return
     const t = Math.min(1, (now - flight.start) / flight.duration)
-    const e = easeInOut(t)
+    const e = flight.steady ? easeSmooth(t) : easeInOut(t)
     const turn = new Quaternion().setFromUnitVectors(flight.from, flight.to)
     const dir = flight.from.clone().applyQuaternion(new Quaternion().slerp(turn, e))
     this.yaw = Math.atan2(dir.x, -dir.z)
@@ -974,7 +1109,7 @@ export class SkyEngine {
     this.meteors.uniforms.uVisibility.value = this.darkness
     if (this.darkness < 0.15) return
 
-    const celebrating = this.dedication?.countdown() === null
+    const celebrating = this.dedication?.countdown(new Date(this.simTime)) === null
     if (now >= this.nextMeteorAt) {
       const mean = celebrating ? 0.7 : this.exploring ? 7 : 3.2
       this.nextMeteorAt = now + mean * 1000 * (0.35 + Math.random() * 1.3)
@@ -1098,6 +1233,7 @@ export class SkyEngine {
 
     this.darkness = smoothstep(2.5, 5, skyLimit)
     if (this.nameLayers.length) this.animateName(daylight, lineScale)
+    if (this.wishLayers.length) this.animateWish(daylight, lineScale)
   }
 
   /**
@@ -1136,20 +1272,56 @@ export class SkyEngine {
     })
   }
 
-  /** English star-letters, then her name in Marathi. */
-  private updateNameCycle(t: number) {
-    if (t < 5.4) {
-      this.nameWeights = [1, 0]
-      return
+  /** Banner stays. MAAA and Ruchika crossfade the way the two scripts of her name do. */
+  private animateWish(daylight: number, lineScale: number) {
+    const t = (performance.now() - this.wishRevealStart) / 1000
+    const burst = (performance.now() - this.nameBurstStart) / 1000
+    let wave = -10
+    let strength = 0
+    if (burst >= 0 && burst < 3) {
+      wave = burst * 0.7 - 0.15
+      strength = 1.6 * (1 - smoothstep(2, 3, burst))
+    } else if (t > 6) {
+      const cycle = (t - 6) % 8
+      wave = cycle / 2.4 - 0.15
+      strength = cycle < 3 ? 0.9 : 0
     }
+    const [maa, name] = this.scriptWeights(t, 5.4)
+    this.wishLayers.forEach((layer, index) => {
+      const weight = index === 0 ? 1 : index === 1 ? maa : name
+      const stars = layer.starUniforms
+      stars.uFade.value = (index === 0 ? smoothstep(0, 1.6, t) : smoothstep(0, 1.6, index === 1 ? t : 4)) * weight
+      stars.uWave.value = wave
+      stars.uWaveStrength.value = weight > 0.65 ? strength : 0
+      const lines = layer.lines
+      lines.uniforms.uReveal.value = index === 2 ? 2 : Math.min(2, Math.max(0, (t - 1.2) / 3.2))
+      lines.uniforms.uWidth.value = lines.baseWidth * lineScale
+      lines.uniforms.uOpacity.value = (0.42 + 0.05 * Math.sin(Math.max(t, 0) * 0.9)) * (1 - 0.6 * daylight) * weight
+      lines.uniforms.uGlowPos.value = wave
+      lines.uniforms.uGlowStrength.value = weight > 0.65 ? strength * 1.4 : 0
+    })
+  }
+
+  /**
+   * Two writings of the same line. The visible one holds, then yields across
+   * the last moment of the hold. Same timing as the English and Marathi name.
+   */
+  private scriptWeights(t: number, hold: number): [number, number] {
+    if (t < hold) return [1, 0]
     const slot = 7
-    const local = (t - 5.4) % (slot * 2)
+    const local = (t - hold) % (slot * 2)
     const index = Math.floor(local / slot)
     const blend = smoothstep(0.82, 1, (local % slot) / slot)
-    const weights = [0, 0]
+    const weights: [number, number] = [0, 0]
     weights[index] = 1 - blend
     weights[(index + 1) % 2] += blend
-    this.nameWeights = weights
+    return weights
+  }
+
+  /** English star-letters, then her name in Marathi. */
+  private updateNameCycle(t: number) {
+    const weights = this.scriptWeights(t, 5.4)
+    this.nameWeights = [weights[0], weights[1]]
   }
 
   private drawLabels() {
@@ -1239,12 +1411,37 @@ export class SkyEngine {
     this.labelLayer.draw(labels, markerPoint, (ctx) => {
       this.drawSelectedFigure(ctx)
       return [
+        ...this.drawBirthdaySky(ctx),
         // ...this.drawCountdown(ctx),
         // ...this.drawSkyQuote(ctx),
         // ...this.drawVerses(ctx),
         ...this.drawPoya(ctx),
         ...this.drawPointingArrow(ctx),
       ]
+    })
+  }
+
+  /** Lanterns, fireworks, and a faint greeting, only while the birthday is on. */
+  private drawBirthdaySky(ctx: CanvasRenderingContext2D) {
+    const dedication = this.dedication
+    if (!dedication) return []
+    const viewAz = (((this.yaw / DEG) % 360) + 360) % 360
+    const elapsed = this.birthdayOpened ? (performance.now() - this.birthdayOpened.started) / 1000 : 0
+    return this.celebration.draw(ctx, {
+      celebrating: dedication.countdown(new Date(this.simTime)) === null,
+      fireworks: elapsed >= BIRTHDAY_FIREWORKS_AT,
+      now: performance.now(),
+      darkness: this.darkness,
+      width: this.width,
+      height: this.height,
+      viewAz,
+      viewAlt: this.pitch / DEG,
+      skyline: (az) => (this.layers.landscape ? this.landscape.ridgeAltitude(az) + 1.2 : 3),
+      project: (az, alt) => {
+        const world = azAltToWorld(az, alt, this.tmp2)
+        if (this.hiddenByLandscape(world) || !this.project(world, this.tmpScreen)) return null
+        return { x: this.tmpScreen.x, y: this.tmpScreen.y }
+      },
     })
   }
 
@@ -1495,7 +1692,7 @@ export class SkyEngine {
     const glow = burst >= 0 && burst < 2 ? 0.25 * Math.sin((Math.PI * burst) / 2) : 0
     const opacity = Math.min(1, alpha * (1 - 0.35 * (1 - this.darkness)) + glow)
     const now = performance.now()
-    const parts = this.dedication.countdown()
+    const parts = this.dedication.countdown(new Date(this.simTime))
     const localY = anchor.half + size * 1.25
     const rect = parts
       ? this.countdownRenderer.draw(ctx, 0, localY, size, parts, this.dedication.caption, opacity, now)

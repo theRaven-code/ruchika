@@ -10,6 +10,7 @@ import {
 import { HOLD_UP_ICON, LAYER_ICONS } from './icons'
 import { OBSERVER } from './observer'
 import { poyaOn } from './poya'
+import { getBirthdayState } from '../countdown'
 import {
   SkyEngine,
   type Dedication,
@@ -101,18 +102,22 @@ function openingDate() {
   return date ? withLocalDate(new Date(), date) : new Date()
 }
 
-/** Tonight's sky, with the explore controls already open. On a Poya day it turns to the full Moon. */
-function showMainSky(engine: SkyEngine): Preset {
+/** Tonight's sky. On her birthday the controls stay back until the letters are written. */
+function showMainSky(engine: SkyEngine): { preset: Preset; presenting: boolean } {
   const [az, alt] = PRESET_VIEWS.night!
   const day = openingDate()
   const preset = poyaOn(day) ? 'poya' : 'night'
   engine.setTime(day)
-  engine.setExploring(true)
-  engine.applyPreset(preset)
+  const when = engine.applyPreset(preset)
   engine.setSpeed(1)
-  engine.lookAt(az, alt, defaultFov())
-  if (preset === 'poya') presentPoya(engine)
-  return preset
+  const presenting = preset !== 'poya' && getBirthdayState(when).kind === 'birthday'
+  engine.setExploring(!presenting)
+  if (presenting) engine.beginBirthdayNight(az, defaultFov())
+  else {
+    engine.lookAt(az, alt, defaultFov())
+    if (preset === 'poya') presentPoya(engine)
+  }
+  return { preset, presenting }
 }
 
 function SelectionCard({ selection, engine }: { selection: Selection; engine: SkyEngine }) {
@@ -201,7 +206,9 @@ export function SkyViewer({ dedication }: SkyViewerProps) {
         created.onInfo = setInfo
         created.setLayers(DEFAULT_LAYERS)
         created.setDedication(dedication)
-        setPreset(showMainSky(created))
+        const opened = showMainSky(created)
+        setPreset(opened.preset)
+        setExploring(!opened.presenting)
         setEngine(created)
         setStatus('ready')
       })
@@ -285,14 +292,24 @@ export function SkyViewer({ dedication }: SkyViewerProps) {
       engine.stopFollowingDevice()
       setPointing('off')
       setShowCredits(false)
-      setPreset(showMainSky(engine))
-      setExploring(true)
+      const opened = showMainSky(engine)
+      setPreset(opened.preset)
+      setExploring(!opened.presenting)
       setCurtain(false)
     }, 380)
   }
 
+  function startExploring() {
+    if (!engine) return
+    engine.setExploring(true)
+    setExploring(true)
+  }
+
+  const festive = info ? getBirthdayState(info.time).kind === 'birthday' : false
+  const presenting = festive && !exploring
+
   return (
-    <div className="sky-viewer">
+    <div className={['sky-viewer', festive ? 'is-birthday' : '', presenting ? 'is-presenting' : ''].filter(Boolean).join(' ')}>
       <div ref={containerRef} className="sky-stage" />
       <div className={curtain ? 'sky-curtain is-down' : 'sky-curtain'} aria-hidden="true" />
 
@@ -302,6 +319,18 @@ export function SkyViewer({ dedication }: SkyViewerProps) {
         </div>
       )}
 
+      {festive && (
+        <button
+          type="button"
+          className={info?.melodyOn ? 'sky-sound is-on' : 'sky-sound'}
+          onClick={() => engine?.toggleMelody()}
+          aria-pressed={info?.melodyOn ?? false}
+        >
+          {info?.melodyOn ? 'Melody on' : 'Play melody'}
+        </button>
+      )}
+
+      {!presenting && (
       <header className="sky-location" aria-label="Observer location">
         <span className="sky-location__pin" aria-hidden="true" />
         <div>
@@ -311,6 +340,7 @@ export function SkyViewer({ dedication }: SkyViewerProps) {
           </span>
         </div>
       </header>
+      )}
 
       {status === 'ready' && exploring && !heldUp && canPoint && (
         <div className="sky-top-left">
@@ -336,6 +366,17 @@ export function SkyViewer({ dedication }: SkyViewerProps) {
       )}
 
       {info?.selection && engine && !heldUp && <SelectionCard selection={info.selection} engine={engine} />}
+
+      {presenting && info?.birthdayCard && (
+        <div className="sky-intro">
+          <div className="sky-intro__row">
+            <span className="sky-intro__hint">Drag to look around</span>
+            <button className="sky-intro__explore" onClick={startExploring}>
+              Explore the sky
+            </button>
+          </div>
+        </div>
+      )}
 
       {status === 'ready' && exploring && !heldUp && (
         <footer className="sky-dock">
@@ -422,12 +463,12 @@ export function SkyViewer({ dedication }: SkyViewerProps) {
         </footer>
       )}
 
-      {!heldUp && (
+      {!heldUp && !presenting && (
         <button className="sky-credits-toggle" onClick={() => setShowCredits((v) => !v)} aria-expanded={showCredits}>
           Data credits
         </button>
       )}
-      {showCredits && !heldUp && (
+      {showCredits && !heldUp && !presenting && (
         <div className="sky-credits" role="dialog" aria-label="Data credits">
           <p>
             Stars: <a href="https://codeberg.org/astronexus/hyg">HYG Database v4.4</a> (CC BY-SA 4.0). Constellation
