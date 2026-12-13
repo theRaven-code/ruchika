@@ -221,26 +221,40 @@ export function createCelebration() {
     ctx.restore()
   }
 
+  function collectTrail(
+    scene: CelebrationScene,
+    steps: { az: number; alt: number }[],
+    headAz: number,
+    headAlt: number,
+  ) {
+    const points: Point[] = []
+    for (const step of steps) {
+      const at = scene.project(step.az, step.alt)
+      if (at) points.push(at)
+    }
+    const head = scene.project(headAz, headAlt)
+    if (head) points.push(head)
+    return points
+  }
+
+  function strokeTrail(ctx: CanvasRenderingContext2D, points: Point[]) {
+    if (points.length < 2) return
+    ctx.beginPath()
+    ctx.moveTo(points[0].x, points[0].y)
+    for (let i = 1; i < points.length; i++) ctx.lineTo(points[i].x, points[i].y)
+    ctx.stroke()
+  }
+
   function paintShell(ctx: CanvasRenderingContext2D, scene: CelebrationScene, shell: Shell, alpha: number) {
     const [r, g, b] = shell.color
     ctx.lineCap = 'round'
     ctx.lineJoin = 'round'
     ctx.lineWidth = 1.15
     if (!shell.burst) {
-      const points = shell.trail.flatMap((step) => {
-        const at = scene.project(step.az, step.alt)
-        return at ? [at] : []
-      })
-      const head = scene.project(shell.az, shell.alt)
-      if (head) points.push(head)
-      for (let i = 1; i < points.length; i++) {
-        const along = i / (points.length - 1)
-        ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${alpha * along * 0.45})`
-        ctx.beginPath()
-        ctx.moveTo(points[i - 1].x, points[i - 1].y)
-        ctx.lineTo(points[i].x, points[i].y)
-        ctx.stroke()
-      }
+      const points = collectTrail(scene, shell.trail, shell.az, shell.alt)
+      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${alpha * 0.4})`
+      strokeTrail(ctx, points)
+      const head = points[points.length - 1]
       if (head) glow(ctx, head.x, head.y, 3, shell.color, alpha * 0.4)
       return
     }
@@ -250,22 +264,10 @@ export function createCelebration() {
       if (at) glow(ctx, at.x, at.y, 8, shell.color, alpha * 0.28 * flash)
     }
     for (const spark of shell.sparks) {
-      const points = spark.trail.flatMap((step) => {
-        const at = scene.project(step.az, step.alt)
-        return at ? [at] : []
-      })
-      const head = scene.project(spark.az, spark.alt)
-      if (head) points.push(head)
-      if (points.length < 2) continue
+      const points = collectTrail(scene, spark.trail, spark.az, spark.alt)
       const life = 1 - spark.age / spark.life
-      for (let i = 1; i < points.length; i++) {
-        const along = i / (points.length - 1)
-        ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${alpha * life * along * 0.5})`
-        ctx.beginPath()
-        ctx.moveTo(points[i - 1].x, points[i - 1].y)
-        ctx.lineTo(points[i].x, points[i].y)
-        ctx.stroke()
-      }
+      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${alpha * life * 0.5})`
+      strokeTrail(ctx, points)
     }
   }
 

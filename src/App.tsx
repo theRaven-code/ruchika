@@ -17,6 +17,7 @@ const dedication: Dedication = {
     'May the tears end with this year',
     'To our upcoming happiness and cheers',
     'We will march together',
+    'Also Geminid meteor shower peaks overnight, watch them too'
   ],
   poyaWishes: [
     'Happy Poya, Ruchika',

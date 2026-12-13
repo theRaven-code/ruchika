@@ -97,7 +97,7 @@ export type SkyInfo = {
   pointing: PointingInfo | null
   /** The birthday star-letters have been written. */
   birthdayCard: boolean
-  /** The night melody is actually sounding. */
+  /** The birthday melody switch. It starts on. */
   melodyOn: boolean
 }
 
@@ -275,7 +275,10 @@ export class SkyEngine {
     private container: HTMLElement,
     private data: SkyData,
   ) {
-    this.renderer = new WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
+    this.renderer = new WebGLRenderer({
+      antialias: !window.matchMedia('(max-width: 820px)').matches,
+      powerPreference: 'high-performance',
+    })
     this.renderer.setClearColor(0x000000, 1)
     this.renderer.domElement.className = 'sky-canvas'
     container.appendChild(this.renderer.domElement)
@@ -576,7 +579,7 @@ export class SkyEngine {
 
   /** Starts the melody, or lets it go quiet. */
   toggleMelody() {
-    if (this.melody.on()) this.melody.stop()
+    if (this.melody.wanted() && this.melody.on()) this.melody.stop()
     else void this.melody.start()
     this.emitInfo(true)
   }
@@ -1025,7 +1028,7 @@ export class SkyEngine {
       nameVisible: this.nameVisible,
       pointing: this.describePointing(),
       birthdayCard: this.birthdayOpened?.revealed ?? false,
-      melodyOn: this.melody.on(),
+      melodyOn: this.melody.wanted(),
     })
   }
 
