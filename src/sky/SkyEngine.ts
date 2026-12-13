@@ -32,11 +32,11 @@ import { createBackground } from './layers/background'
 import { createBodies } from './layers/bodies'
 import { createConstellations, type ConstellationLabel } from './layers/constellations'
 import { createAzimuthalGrid, createEquatorialGrid } from './layers/grids'
-import { drawCelestialVerses } from './celestialVerses'
+import { drawCelestialVerses, versePreludeSeconds } from './celestialVerses'
 import { drawSkyQuote, shuffledQuoteOrder, SKY_QUOTES } from './skyQuotes'
 import { CountdownRenderer, type CountdownPart } from './countdownRenderer'
 import { createLandscape } from './layers/landscape'
-import { BIRTHDAY_FIREWORKS_AT, BIRTHDAY_STARS_AT, createCelebration } from './celebration'
+import { BIRTHDAY_FIREWORKS_AT, createCelebration } from './celebration'
 import { createMelody } from './melody'
 import { createMeteors } from './layers/meteors'
 import { createNameConstellation, framePoint, type SkyFrame } from './layers/nameConstellation'
@@ -108,7 +108,7 @@ export type Dedication = {
   /** Countdown units for the sky's time, or null once that time is the birthday. */
   countdown: (when: Date) => CountdownPart[] | null
   celebration: { title: string; caption: string; stars: [string, string] }
-  /** Lines written into the landing sky, above the name. */
+  /** White lines, one at a time, before the birthday stars. */
   verses: string[]
   /** Written around the full Moon on Poya days. */
   poyaWishes: string[]
@@ -594,7 +594,8 @@ export class SkyEngine {
     }
     const opening = this.birthdayOpened
     if (!opening || opening.revealed) return
-    if ((now - opening.started) / 1000 < BIRTHDAY_STARS_AT) return
+    const prelude = versePreludeSeconds(this.dedication?.verses.length ?? 0)
+    if ((now - opening.started) / 1000 < prelude) return
     opening.revealed = true
     const az = ((this.yaw / DEG) % 360 + 360) % 360
     this.placeWish(az, 42, this.fov)
@@ -652,15 +653,18 @@ export class SkyEngine {
     void this.melody.start()
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     if (reduce) {
+      this.versesSkipped = true
       this.birthdayOpened = { started: performance.now(), revealed: true, directing: false }
       this.placeWish(az, 42, fov)
       this.lookAt(az, 40, fov)
       return
     }
+    this.versesSkipped = false
+    const prelude = versePreludeSeconds(this.dedication?.verses.length ?? 0)
     this.birthdayOpened = { started: performance.now(), revealed: false, directing: true }
     this.lookAt(az, 9, fov)
     this.flyTo(az, 40, fov, {
-      duration: 18000,
+      duration: prelude * 1000 + 7000,
       steady: true,
       onDone: () => {
         if (this.birthdayOpened) this.birthdayOpened.directing = false
@@ -1412,9 +1416,9 @@ export class SkyEngine {
       this.drawSelectedFigure(ctx)
       return [
         ...this.drawBirthdaySky(ctx),
+        ...this.drawVerses(ctx),
         // ...this.drawCountdown(ctx),
         // ...this.drawSkyQuote(ctx),
-        // ...this.drawVerses(ctx),
         ...this.drawPoya(ctx),
         ...this.drawPointingArrow(ctx),
       ]
@@ -1735,15 +1739,17 @@ export class SkyEngine {
     return rect ? [this.orientedRect(anchor, rect)] : []
   }
 
-  /** Dedication lines, fixed to the screen and gone before the name appears. */
+  /** White lines, fixed to the screen, gone before the birthday stars. */
   private drawVerses(ctx: CanvasRenderingContext2D): [number, number, number, number][] {
-    if (!this.dedication?.verses.length || this.exploring || this.versesSkipped) return []
+    const opening = this.birthdayOpened
+    const verses = this.dedication?.verses
+    if (!opening || !verses?.length || this.versesSkipped) return []
     const size = Math.min(27, Math.max(15, this.width / 46))
     const maxWidth = Math.min(this.width * 0.9, 980)
-    const elapsed = (performance.now() - this.nameRevealStart) / 1000
+    const elapsed = (performance.now() - opening.started) / 1000
     return drawCelestialVerses(
       ctx,
-      this.dedication.verses,
+      verses,
       this.width / 2,
       this.height * 0.4,
       size,

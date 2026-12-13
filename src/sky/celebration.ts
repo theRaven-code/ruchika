@@ -2,9 +2,8 @@ type Point = { x: number; y: number }
 type Rgb = [number, number, number]
 type Rect = [number, number, number, number]
 
-/** Lanterns alone, then the shells, then the star letters. */
+/** Lanterns alone, then the shells. The star letters wait until the white lines have faded. */
 export const BIRTHDAY_FIREWORKS_AT = 6
-export const BIRTHDAY_STARS_AT = 11
 
 export type CelebrationScene = {
   celebrating: boolean
